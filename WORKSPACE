@@ -394,6 +394,9 @@ http_archive(
         # Replace @stblib with @stb://stblib in support/*/BUILD files.
         "sed -i -e 's|\"@stblib\"|\"@stb//:stblib\"|g' support/*/BUILD",
     ],
+    patches = [
+        "@//:PATCH.litert_compiled_model_resize",
+    ],
     sha256 = LITERT_SHA256,
     strip_prefix = "LiteRT-" + LITERT_REF,
     url = "https://github.com/google-ai-edge/LiteRT/archive/" + LITERT_REF + ".tar.gz",
