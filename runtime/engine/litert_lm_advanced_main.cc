@@ -21,6 +21,7 @@
 //
 // Consider run_llm_inference_engine.sh as an example to run on android device.
 
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -29,6 +30,13 @@
 #include <sstream>
 #include <string>
 #include <vector>
+
+#if defined(_WIN32)
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #include "absl/flags/flag.h"  // from @com_google_absl
 #include "absl/flags/parse.h"  // from @com_google_absl
@@ -79,6 +87,34 @@ ABSL_FLAG(int, min_log_severity, -1,
           "2:Info, 3:Warning, 4:Error, 5:Fatal, 1000:Silent)");
 
 namespace {
+
+// Queries the OS for the process peak resident memory (high-water mark) using
+// platform system APIs and prints it to stdout.
+void PrintPeakMemoryFootprint() {
+#if defined(_WIN32)
+  PROCESS_MEMORY_COUNTERS pmc;
+  if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+    double peak_mb = static_cast<double>(pmc.PeakWorkingSetSize) / (1024.0 * 1024.0);
+    std::printf("Peak memory footprint: %.2f MB\n", peak_mb);
+  } else {
+    std::printf("Peak memory footprint: <unavailable>\n");
+  }
+#else
+  struct rusage usage;
+  if (getrusage(RUSAGE_SELF, &usage) == 0) {
+    // ru_maxrss is in kilobytes on Linux and in bytes on macOS.
+#if defined(__APPLE__)
+    double peak_mb = static_cast<double>(usage.ru_maxrss) / (1024.0 * 1024.0);
+#else
+    double peak_mb = static_cast<double>(usage.ru_maxrss) / 1024.0;
+#endif
+    std::printf("Peak memory footprint: %.2f MB\n", peak_mb);
+  } else {
+    std::printf("Peak memory footprint: <unavailable>\n");
+  }
+#endif
+  std::fflush(stdout);
+}
 
 absl::StatusOr<std::set<int>> ParsePrefillBatchSizes(
     const std::vector<std::string>& prefill_batch_sizes) {
@@ -309,6 +345,7 @@ absl::Status MainHelper(int argc, char** argv) {
 
 int main(int argc, char** argv) {
   absl::Status status = MainHelper(argc, argv);
+  PrintPeakMemoryFootprint();
   if (!status.ok()) {
     ABSL_LOG(ERROR) << "Failed to run litert_lm: " << status;
     return static_cast<int>(status.code());
